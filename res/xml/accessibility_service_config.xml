@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  canRetrieveWindowContent + flagRetrieveInteractiveWindows make getWindows()
+  return the real window list. WatchService needs it to tell "watched app left
+  the screen" (restore) apart from "notification shade slid over it" (hold) -
+  the event-only approach could not see the watch face and never restored.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeViewClicked"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
+    android:notificationTimeout="100"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/acc_desc"/>

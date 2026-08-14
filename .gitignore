@@ -1,0 +1,10 @@
+build/
+*.apk
+*.idsig
+*.dex
+*.zip
+dt.keystore
+.DS_Store
+android.jar
+dist/
+tools/

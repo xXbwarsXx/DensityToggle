@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Density Toggle</string>
+    <string name="acc_desc">Shrinks the display density while a chosen app is on screen (each app can have its own size) and restores it when the app leaves. Window access is only used to tell which app is in front.</string>
+</resources>

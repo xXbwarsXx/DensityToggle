@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.dt.toggle"
+    android:versionCode="16"
+    android:versionName="5.9.1">
+
+    <!--
+      targetSdkVersion 27 is deliberate, not stale. Hidden-API members marked
+      max-target-o stay reachable for apps targeting O or below, which is how
+      the IWindowManager reflection gets through without a bypass library.
+      Raising this will likely break density changing.
+    -->
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="27"/>
+
+    <uses-feature android:name="android.hardware.type.watch"/>
+
+    <!--
+      The gate on setForcedDisplayDensityForUser(), and also what lets the app
+      switch its own accessibility service on. Granted once with:
+        adb shell pm grant com.dt.toggle android.permission.WRITE_SECURE_SETTINGS
+      The grant persists across reboots.
+    -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+
+    <application
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.DeviceDefault">
+
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="true"/>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="density|screenSize|smallestScreenSize|screenLayout|fontScale|orientation|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".AppPickerActivity"
+            android:exported="false"
+            android:label="Choose apps"
+            android:configChanges="density|screenSize|smallestScreenSize|screenLayout|fontScale|orientation|keyboardHidden"/>
+
+        <service
+            android:name=".WatchService"
+            android:exported="true"
+            android:label="Density Toggle"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config"/>
+        </service>
+    </application>
+</manifest>
