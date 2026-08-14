@@ -106,6 +106,15 @@ adb shell cmd window fixed-to-user-rotation enabled    # undo: ...disabled
 
 The system remembers it across reboots.
 
+### Reach (optional)
+Round screens physically clip the corners of rectangular phone layouts, and no
+density setting can move a corner button into the visible circle. **Reach** is
+the workaround: a small ⌕ button — shown only while a watched app is shrunk —
+opens a list of the app's clickable controls that sit outside the circle and
+taps them for you (accessibility proxy-click; the control doesn't need to be
+visible to be clicked). Toggle **Reach button** in the app; off by default.
+Doesn't work for apps that hide their UI tree from accessibility (YouTube).
+
 ### Restore-to-stock escape hatch
 A **Restore to stock** button appears on the main screen whenever the display
 is actually shrunk — one tap to get back to normal if anything ever sticks.

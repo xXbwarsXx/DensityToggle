@@ -4,10 +4,23 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.PixelFormat;
+import android.graphics.Point;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -58,7 +71,8 @@ import java.util.Set;
  * Implements Runnable directly instead of using an anonymous Runnable - R8
  * 8.2.2 crashes when dexing anonymous classes (CLAUDE.md invariant 2).
  */
-public class WatchService extends AccessibilityService implements Runnable {
+public class WatchService extends AccessibilityService
+        implements Runnable, View.OnClickListener {
 
     /**
      * Window events arrive in bursts, especially right after a density change
@@ -112,6 +126,12 @@ public class WatchService extends AccessibilityService implements Runnable {
 
     private final Handler handler = new Handler();
     private Heartbeat heartbeat;
+
+    // ---- Reach: proxy-tap controls hidden outside the round display -------
+    private View reachChip;
+    private View reachPanel;
+    private final ArrayList<AccessibilityNodeInfo> reachNodes =
+            new ArrayList<AccessibilityNodeInfo>();
 
     /** Uptime until which self-induced reconfiguration events are ignored. */
     private long suppressUntil;
@@ -363,6 +383,7 @@ public class WatchService extends AccessibilityService implements Runnable {
                 } else {
                     unpauseAndApply(usageFg);
                 }
+                setChip(true);
                 return;
             }
             if (!"".equals(usageFg) && Prefs.isTransientSurface(usageFg)
@@ -371,6 +392,7 @@ public class WatchService extends AccessibilityService implements Runnable {
                 return; // media-output picker etc. - the app returns after
             }
             // Home, or a non-watched app.
+            setChip(false);
             maybeRestore();
             return;
         }
@@ -424,6 +446,7 @@ public class WatchService extends AccessibilityService implements Runnable {
                     Log.d(TAG, "-> watched active: apply " + eff);
                     unpauseAndApply(eff);
                 }
+                setChip(true);
                 // fromEvent means the active window was unreadable (a secure
                 // app) and we INFERRED the watched app from the last event.
                 // That inference can be a stale blind glimpse taken the instant
@@ -463,6 +486,7 @@ public class WatchService extends AccessibilityService implements Runnable {
                 return;
             }
             Log.d(TAG, "-> nothing watched on screen: maybeRestore");
+            setChip(false);
             maybeRestore();
             return;
         }
@@ -720,6 +744,247 @@ public class WatchService extends AccessibilityService implements Runnable {
         }
     }
 
+    // ------------------------------------------------------------------ reach
+
+    /**
+     * Show or hide the Reach chip. Accessibility services may add
+     * TYPE_ACCESSIBILITY_OVERLAY windows without any extra permission. All
+     * sizes are physical pixels - the service's dp scales with the shrink,
+     * which would make the chip tiny exactly when it is needed.
+     */
+    private void setChip(boolean show) {
+        if (!show || !Prefs.reach(this)) {
+            removeReachUi();
+            return;
+        }
+        if (reachChip != null) {
+            return; // already up
+        }
+        try {
+            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            int d = screenMin() / 10;
+            TextView chip = new TextView(this);
+            chip.setText("⌕");
+            chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, d * 0.6f);
+            chip.setTextColor(0xFFEADDFF);
+            chip.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(0xB34F378B);
+            chip.setBackground(bg);
+            chip.setTag("chip");
+            chip.setOnClickListener(this);
+            WindowManager.LayoutParams lp = overlayParams(d, d);
+            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            lp.y = 4;
+            wm.addView(chip, lp);
+            reachChip = chip;
+        } catch (Throwable t) {
+            Log.d(TAG, "reach chip failed: " + t.getClass().getSimpleName());
+        }
+    }
+
+    private WindowManager.LayoutParams overlayParams(int w, int h) {
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                w, h,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT);
+        return lp;
+    }
+
+    /** Chip and panel taps land here - the service is its own listener. */
+    @Override
+    public void onClick(View v) {
+        Object raw = v.getTag();
+        if (!(raw instanceof String)) {
+            return;
+        }
+        String tag = (String) raw;
+        if ("chip".equals(tag)) {
+            if (reachPanel != null) {
+                closePanel();
+            } else {
+                openPanel();
+            }
+        } else if ("reachx".equals(tag)) {
+            closePanel();
+        } else if (tag.startsWith("reach:")) {
+            try {
+                int i = Integer.parseInt(tag.substring(6));
+                if (i >= 0 && i < reachNodes.size()) {
+                    reachNodes.get(i).performAction(
+                            AccessibilityNodeInfo.ACTION_CLICK);
+                }
+            } catch (Throwable ignored) {
+                // node went stale between listing and tap - just close
+            }
+            closePanel();
+        }
+    }
+
+    /** List the current app's clickable controls hidden outside the circle. */
+    private void openPanel() {
+        closePanel();
+        collectClipped();
+        try {
+            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            int sw = screenMin();
+
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xF21D1B20);
+            bg.setCornerRadius(sw / 12f);
+            list.setBackground(bg);
+            int pad = sw / 24;
+            list.setPadding(pad, pad, pad, pad);
+
+            if (reachNodes.isEmpty()) {
+                list.addView(panelItem("No hidden controls found", "reachx", sw, 0xFF9A9AA6));
+            } else {
+                for (int i = 0; i < reachNodes.size(); i++) {
+                    list.addView(panelItem(labelFor(reachNodes.get(i)),
+                            "reach:" + i, sw, 0xFFEADDFF));
+                }
+            }
+            list.addView(panelItem("✕  close", "reachx", sw, 0xFF9A9AA6));
+
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(list);
+            WindowManager.LayoutParams lp = overlayParams(
+                    (int) (sw * 0.78f), WindowManager.LayoutParams.WRAP_CONTENT);
+            lp.gravity = Gravity.CENTER;
+            wm.addView(scroll, lp);
+            reachPanel = scroll;
+        } catch (Throwable t) {
+            Log.d(TAG, "reach panel failed: " + t.getClass().getSimpleName());
+        }
+    }
+
+    private TextView panelItem(String text, String tag, int sw, int color) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sw / 16f);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        int p = sw / 30;
+        t.setPadding(p, p, p, p);
+        t.setClickable(true);
+        t.setTag(tag);
+        t.setOnClickListener(this);
+        return t;
+    }
+
+    private void closePanel() {
+        if (reachPanel != null) {
+            try {
+                ((WindowManager) getSystemService(WINDOW_SERVICE))
+                        .removeView(reachPanel);
+            } catch (Throwable ignored) {
+                // already gone
+            }
+            reachPanel = null;
+        }
+        reachNodes.clear();
+    }
+
+    private void removeReachUi() {
+        closePanel();
+        if (reachChip != null) {
+            try {
+                ((WindowManager) getSystemService(WINDOW_SERVICE))
+                        .removeView(reachChip);
+            } catch (Throwable ignored) {
+                // already gone
+            }
+            reachChip = null;
+        }
+    }
+
+    /** Clickable nodes whose centre lies outside the inscribed circle. */
+    private void collectClipped() {
+        reachNodes.clear();
+        int sw = screenMin();
+        float cx = sw / 2f, cy = sw / 2f, r = sw / 2f - 6f;
+        try {
+            List<AccessibilityWindowInfo> ws = getWindows();
+            if (ws == null) {
+                return;
+            }
+            Rect b = new Rect();
+            for (int i = 0; i < ws.size() && reachNodes.size() < 8; i++) {
+                AccessibilityWindowInfo w = ws.get(i);
+                if (w == null
+                        || w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    continue;
+                }
+                AccessibilityNodeInfo root = null;
+                try {
+                    root = w.getRoot();
+                } catch (Throwable ignored) {
+                    // unreadable window
+                }
+                if (root == null) {
+                    continue;
+                }
+                ArrayDeque<AccessibilityNodeInfo> q =
+                        new ArrayDeque<AccessibilityNodeInfo>();
+                q.add(root);
+                while (!q.isEmpty() && reachNodes.size() < 8) {
+                    AccessibilityNodeInfo n = q.poll();
+                    if (n == null) {
+                        continue;
+                    }
+                    for (int c = 0; c < n.getChildCount(); c++) {
+                        AccessibilityNodeInfo k = n.getChild(c);
+                        if (k != null) {
+                            q.add(k);
+                        }
+                    }
+                    if (n.isClickable() && n.isEnabled()) {
+                        n.getBoundsInScreen(b);
+                        float mx = b.exactCenterX(), my = b.exactCenterY();
+                        double dist = Math.sqrt(
+                                (mx - cx) * (mx - cx) + (my - cy) * (my - cy));
+                        if (dist > r && b.intersects(0, 0, sw, sw)) {
+                            reachNodes.add(n);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // best effort - panel shows what was found
+        }
+    }
+
+    private String labelFor(AccessibilityNodeInfo n) {
+        CharSequence cd = n.getContentDescription();
+        if (cd != null && cd.length() > 0) {
+            return cd.toString();
+        }
+        CharSequence tx = n.getText();
+        if (tx != null && tx.length() > 0) {
+            return tx.toString();
+        }
+        String id = n.getViewIdResourceName();
+        if (id != null && id.contains("/")) {
+            return id.substring(id.indexOf('/') + 1).replace('_', ' ');
+        }
+        return "unnamed control";
+    }
+
+    private int screenMin() {
+        try {
+            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            Point p = new Point();
+            wm.getDefaultDisplay().getRealSize(p);
+            return Math.min(p.x, p.y);
+        } catch (Throwable t) {
+            return 480;
+        }
+    }
+
     /** Don't strand the watch at 140 dpi if the service is turned off. */
     @Override
     public boolean onUnbind(Intent intent) {
@@ -727,6 +992,7 @@ public class WatchService extends AccessibilityService implements Runnable {
         if (heartbeat != null) {
             handler.removeCallbacks(heartbeat);
         }
+        removeReachUi();
         restoreIfAuto();
         return super.onUnbind(intent);
     }

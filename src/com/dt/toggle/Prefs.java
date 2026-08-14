@@ -25,6 +25,7 @@ public class Prefs {
     private static final String K_KB_PAUSED = "kb_paused";
     /** Per-app full-size-typing override, K_APP_KB + package -> boolean. */
     private static final String K_APP_KB = "kb.";
+    private static final String K_REACH = "reach";
 
     public static final int DEFAULT_AUTO_DPI = 140;
 
@@ -183,6 +184,21 @@ public class Prefs {
 
     public static int clamp(int dpi) {
         return Math.max(100, Math.min(640, dpi));
+    }
+
+    /**
+     * Setting: show the Reach button - a small floating control, visible only
+     * while a watched app is shrunk, that lists the app's clickable controls
+     * hidden outside the round display and taps them by proxy. Off by
+     * default; corner buttons are physically unreachable on round hardware
+     * and this is the only workaround that exists (see CLAUDE.md).
+     */
+    public static boolean reach(Context c) {
+        return get(c).getBoolean(K_REACH, false);
+    }
+
+    public static void setReach(Context c, boolean v) {
+        get(c).edit().putBoolean(K_REACH, v).apply();
     }
 
     // ------------------------------------------------- accessibility self-enable

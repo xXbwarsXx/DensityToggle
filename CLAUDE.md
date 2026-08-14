@@ -17,6 +17,16 @@ afterwards. Auto-first since v5.9:
   own density (default from the main screen, per-app override in the picker)
   and its own full-size-typing setting (per-app chip in the picker; no global
   toggle anymore).
+- **Reach** (v5.12, optional, off by default): corner controls of phone
+  layouts are physically outside the round panel at every density - overscan
+  was removed in Android 11 and One UI Watch's WM coerces freeform back to
+  fullscreen (both verified on-device), so proxy-clicking is the ONLY
+  workaround. The service shows a TYPE_ACCESSIBILITY_OVERLAY chip while a
+  watched app is shrunk; the panel lists clickable nodes whose centre lies
+  outside the inscribed circle and fires ACTION_CLICK on the chosen one.
+  Overlay sizes are PHYSICAL px, never dp - dp shrinks with the density
+  override, exactly when the chip is needed. Useless for unreadable trees
+  (YouTube, invariant 10).
 - The manual shrink workflow was removed in v5.9. The only manual control is
   a **Restore to stock** pill that appears while the screen is actually
   shrunk - the on-watch escape hatch. Do not remove it: without it a stuck

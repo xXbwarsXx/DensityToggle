@@ -30,6 +30,7 @@ public class MainActivity extends Activity
 
     private static final String TAG_AUTO = "auto";
     private static final String TAG_PICK = "pick";
+    private static final String TAG_REACH = "reach";
     private static final String TAG_RESTORE = "restore";
     /** Step buttons are tagged "step:<delta>" - only the auto default now. */
     private static final String TAG_STEP = "step:";
@@ -41,6 +42,7 @@ public class MainActivity extends Activity
     private TextView stateLine;
     private TextView autoBtn;
     private TextView pickBtn;
+    private TextView reachBtn;
     private TextView restoreBtn;
     private TextView autoValue;
     private TextView diag;
@@ -85,6 +87,11 @@ public class MainActivity extends Activity
         Ui.stylePill(pickBtn, Ui.SURFACE_HIGH, Ui.ON_BG);
         root.addView(pickBtn, rowLp(10));
 
+        reachBtn = Ui.pill(this, "Reach button");
+        reachBtn.setTag(TAG_REACH);
+        reachBtn.setOnClickListener(this);
+        root.addView(reachBtn, rowLp(10));
+
         // ---- escape hatch: only visible while actually shrunk --------------
         restoreBtn = Ui.pill(this, "Restore to stock");
         restoreBtn.setTag(TAG_RESTORE);
@@ -120,6 +127,8 @@ public class MainActivity extends Activity
 
         if (TAG_AUTO.equals(tag)) {
             toggleAuto();
+        } else if (TAG_REACH.equals(tag)) {
+            Prefs.setReach(this, !Prefs.reach(this));
         } else if (TAG_PICK.equals(tag)) {
             startActivity(new Intent(this, AppPickerActivity.class));
             return;
@@ -289,6 +298,11 @@ public class MainActivity extends Activity
         Ui.stylePill(autoBtn, on ? Ui.PRIMARY : Ui.SURFACE_HIGH,
                 on ? Ui.ON_PRIMARY : Ui.ON_BG);
         pickBtn.setText(n == 0 ? "Choose apps" : "Choose apps · " + n);
+
+        boolean reach = Prefs.reach(this);
+        reachBtn.setText(reach ? "Reach button · on" : "Reach button · off");
+        Ui.stylePill(reachBtn, reach ? Ui.PRIMARY : Ui.SURFACE_HIGH,
+                reach ? Ui.ON_PRIMARY : Ui.ON_BG);
 
         restoreBtn.setVisibility(shrunk ? View.VISIBLE : View.GONE);
 
