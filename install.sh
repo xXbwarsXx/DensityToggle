@@ -7,6 +7,7 @@
 #   bash install.sh                        # a watch is already connected
 #   bash install.sh 192.168.1.50:37123     # connect to this IP:port, then install
 #   bash install.sh <adb-serial>           # pick one of several connected devices
+#   add --lock-rotation to any of the above to also pin the screen upright
 #
 # See INSTALL.md for how to find the IP:port and pair the watch the first time.
 set -e
@@ -14,6 +15,15 @@ set -e
 PKG=com.dt.toggle
 PERM=android.permission.WRITE_SECURE_SETTINGS
 APK="$(cd "$(dirname "$0")" && pwd)/DensityToggle.apk"
+
+LOCK_ROT=0
+ARG=""
+for a in "$@"; do
+  case "$a" in
+    --lock-rotation) LOCK_ROT=1 ;;
+    *) ARG="$a" ;;
+  esac
+done
 
 if ! command -v adb >/dev/null 2>&1; then
   cat <<'MSG'
@@ -32,8 +42,6 @@ if [ ! -f "$APK" ]; then
   echo "DensityToggle.apk not found next to this script."
   exit 1
 fi
-
-ARG="$1"
 
 # An IP:port argument means "connect first". mDNS serials (adb-XXXX._adb-...)
 # are left alone - they're passed straight through as a serial.
@@ -92,6 +100,19 @@ else
   exit 1
 fi
 
+# Optional rotation lock. WHY: shrinking density makes phone apps use their
+# tablet layouts, and tablet layouts honour sensor rotation - so apps start
+# flipping sideways when you tilt your wrist. The normal auto-rotate setting
+# cannot stop apps that request sensor orientation themselves; this window
+# manager mode overrides every app's request. The system persists it across
+# reboots. Undo anytime:  adb shell cmd window fixed-to-user-rotation disabled
+if [ "$LOCK_ROT" -eq 1 ]; then
+  echo "==> Locking rotation upright (fixed-to-user-rotation)..."
+  $ADB shell settings put system user_rotation 0
+  $ADB shell cmd window fixed-to-user-rotation enabled
+  echo "    locked. Undo:  adb -s $SERIAL shell cmd window fixed-to-user-rotation disabled"
+fi
+
 echo ""
 echo "Done. Open Density Toggle on the watch."
 echo "Read the small grey line at the bottom - it says which method worked."
@@ -99,3 +120,8 @@ echo "The grant survives reboots and updates: no computer needed again."
 echo ""
 echo "If the screen ever gets too small to tap, plug back in and run:"
 echo "  adb -s $SERIAL shell wm density reset"
+if [ "$LOCK_ROT" -eq 0 ]; then
+  echo ""
+  echo "Optional: stop sideloaded apps rotating sideways when you tilt your wrist:"
+  echo "  bash install.sh $SERIAL --lock-rotation"
+fi

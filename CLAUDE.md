@@ -22,6 +22,15 @@ afterwards. Auto-first since v5.9:
   shrunk - the on-watch escape hatch. Do not remove it: without it a stuck
   shrink needs adb. (v6.0 briefly made it always-visible as "Reset to
   default"; reverted - it caused layout churn.)
+- **Rotation is NOT an in-app feature** (v5.10 tried, v5.10.1 removed it -
+  learn from this): shrinking density makes phone apps use tablet layouts,
+  which honour SENSOR orientation, so apps rotate with the wrist. The
+  `accelerometer_rotation` setting cannot stop sensor-orientation requests,
+  so an in-app toggle built on it LOOKS like it works but doesn't. The mode
+  that works - `cmd window fixed-to-user-rotation enabled` - is gated by a
+  signature permission the app can never hold, is adb-only, and is persisted
+  by the system across reboots. It lives in install.sh (`--lock-rotation`)
+  and INSTALL.md. Do not re-add a rotation toggle to the app.
 
 **Hard requirement from the user: the watch must not depend on a phone or
 computer during normal use.** A one-time `adb` install plus permission grant is

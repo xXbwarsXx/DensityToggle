@@ -96,6 +96,20 @@ adb shell pm grant com.dt.toggle android.permission.WRITE_SECURE_SETTINGS
 adb shell dumpsys package com.dt.toggle | grep WRITE_SECURE_SETTINGS
 ```
 
+**Optional — rotation lock.** Shrunk phone apps use their *tablet* layouts,
+and tablet layouts rotate with the accelerometer, so apps flip sideways when
+you tilt your wrist. Android's normal auto-rotate setting can't stop apps
+that request sensor orientation themselves; this window-manager mode
+overrides every app's request, and the system remembers it across reboots:
+
+```bash
+adb shell settings put system user_rotation 0
+adb shell cmd window fixed-to-user-rotation enabled
+```
+
+Undo anytime with `adb shell cmd window fixed-to-user-rotation disabled`.
+(The script does this for you if you add `--lock-rotation`.)
+
 On Windows use `findstr WRITE_SECURE_SETTINGS` instead of `grep` in step 3.
 
 If you have more than one device connected, add `-s <serial>` to each command,

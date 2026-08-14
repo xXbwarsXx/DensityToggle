@@ -42,6 +42,21 @@ never needs it again — the grant survives reboots and app updates.
 Then on the watch: open **Density Toggle**, tap **Auto**, tap **Choose apps**,
 and pick the apps you want to auto-shrink.
 
+### What the installer actually does
+
+No magic — four commands you could run yourself, all listed in
+[INSTALL.md](INSTALL.md):
+
+| Step | Command | Why |
+|---|---|---|
+| Install | `adb install -r DensityToggle.apk` | the app itself |
+| Grant | `adb shell pm grant com.dt.toggle android.permission.WRITE_SECURE_SETTINGS` | the one permission density changing needs — Android has no dialog for it, `adb` is the only way |
+| Verify | `adb shell dumpsys package com.dt.toggle \| grep WRITE_SECURE_SETTINGS` | confirms `granted=true` |
+| Optional (`--lock-rotation`) | `adb shell cmd window fixed-to-user-rotation enabled` | pins the screen upright so shrunk apps stop rotating with your wrist; persists across reboots; undo with `…disabled` |
+
+Nothing else is changed, nothing runs on your computer afterwards, and the
+grants survive reboots — the watch never needs the computer again.
+
 ---
 
 ## Features
@@ -73,6 +88,22 @@ any other.
 When you tap a watched app, the shrink is applied *before* the app finishes
 launching, so it opens straight into the right size instead of visibly
 rescaling mid-launch.
+
+### Rotation lock (optional, via the installer)
+A side effect of shrinking: phone apps switch to their *tablet* layouts, and
+tablet layouts rotate with the accelerometer — so apps flip sideways when you
+tilt your wrist. Android's auto-rotate setting can't stop this (apps that
+request sensor orientation bypass it), and the mode that can — the window
+manager's `fixed-to-user-rotation` — is guarded by a signature permission no
+sideloaded app can hold. So this is **not an in-app toggle**; it's one
+optional, persistent `adb` command, run for you by
+`install.sh --lock-rotation` (details in [INSTALL.md](INSTALL.md)):
+
+```bash
+adb shell cmd window fixed-to-user-rotation enabled    # undo: ...disabled
+```
+
+The system remembers it across reboots.
 
 ### Restore-to-stock escape hatch
 A **Restore to stock** button appears on the main screen whenever the display
