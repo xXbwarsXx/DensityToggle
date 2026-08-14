@@ -211,11 +211,21 @@ public class WatchService extends AccessibilityService implements Runnable {
         }
     }
 
-    /** Event-shortcut shrink: act now, let the window scan reconcile later. */
+    /**
+     * Event-shortcut shrink: act now, let the window scan reconcile later.
+     *
+     * The launch grace (and the cancel of any pending restore) is only armed
+     * when this actually changes density. A watched app's window TEARDOWN
+     * fires the same WINDOW_STATE event as its launch; arming the grace on
+     * that no-op "apply" as you LEAVE the app kept deferring the restore -
+     * once per stray event, indefinitely under a live media session - which
+     * was the "doesn't resize back after YouTube" bug.
+     */
     private void shortcutApply(String pkg) {
-        holdRestoreUntil = SystemClock.uptimeMillis() + LAUNCH_GRACE_MS;
-        restoreCandidateAt = 0; // a pending restore is now definitely wrong
-        applyFor(pkg);
+        if (applyFor(pkg)) {
+            holdRestoreUntil = SystemClock.uptimeMillis() + LAUNCH_GRACE_MS;
+            restoreCandidateAt = 0; // a pending restore is now definitely wrong
+        }
     }
 
     private void ensureLabels(Set<String> watched) {
@@ -339,6 +349,17 @@ public class WatchService extends AccessibilityService implements Runnable {
                 restoreCandidateAt = 0;
                 Log.d(TAG, "-> transient surface over watched app: hold");
                 return; // transient system surface above a watched app - hold
+            }
+            if (s.active != null && Prefs.isTransientSurface(s.active)
+                    && Prefs.autoShrunk(this)) {
+                // A fullscreen transient overlay (media-output picker) is in
+                // front and even hid the watched app's window from the list.
+                // The user did not leave - the app returns when it dismisses.
+                // NOTE: this must never match the watch face / sysui, or
+                // returning home would strand the shrink (see invariant 6/7).
+                restoreCandidateAt = 0;
+                Log.d(TAG, "-> transient overlay active (" + s.active + "): hold");
+                return;
             }
             Log.d(TAG, "-> nothing watched on screen: maybeRestore");
             maybeRestore();
@@ -507,13 +528,17 @@ public class WatchService extends AccessibilityService implements Runnable {
         applyFor(pkg);
     }
 
-    /** Shrink to pkg's own density, re-applying when it differs from what's set. */
-    private void applyFor(String pkg) {
+    /**
+     * Shrink to pkg's own density, re-applying when it differs from what's set.
+     * Returns true only when a density change was actually made - callers use
+     * this to tell a real (re)launch apart from a stray teardown event.
+     */
+    private boolean applyFor(String pkg) {
         int want = Prefs.dpiFor(this, pkg);
         if (Prefs.autoShrunk(this)
                 && pkg.equals(Prefs.autoPkg(this))
                 && want == Prefs.appliedDpi(this)) {
-            return; // exactly this shrink is already in effect
+            return false; // exactly this shrink is already in effect
         }
         if (Density.set(want)) {
             Prefs.setAutoShrunk(this, true);
@@ -521,7 +546,9 @@ public class WatchService extends AccessibilityService implements Runnable {
             Prefs.setAppliedDpi(this, want);
             markChanged();
             Log.d(TAG, "SET density " + want + " for " + pkg);
+            return true;
         }
+        return false;
     }
 
     /** Only undo shrinks this service applied itself (CLAUDE.md invariant 5). */

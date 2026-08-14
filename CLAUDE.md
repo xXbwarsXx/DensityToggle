@@ -181,6 +181,18 @@ platform jar when one is installed.
    the shrink; on the idle watch face nothing else fires, so it strands at the
    shrunk size. The re-check lets a settled scan read the watch face (sysui)
    and restore. This was the "rarely doesn't reset on the watch face" bug.
+8. **A watched app's window TEARDOWN fires the same `TYPE_WINDOW_STATE_CHANGED`
+   as its launch.** The splash launch-shortcut must only arm the launch grace
+   when `applyFor()` actually changed density (it returns boolean for this).
+   Arming it on the no-op apply as you LEAVE the app deferred the restore per
+   stray event - indefinitely under a live media session (YouTube playing to a
+   BT headset). This was the "doesn't resize back after YouTube" bug.
+9. **`Prefs.isTransientSurface()` (media-output picker,
+   `*wearable.media.sessions*`) holds the shrink even when the watched app's
+   window is hidden from the list.** The picker is fullscreen and replaces the
+   app window; treating it as "another app" restored density mid-video. Keep
+   the list narrow and NEVER add home/sysui packages to it - seeing the watch
+   face must keep meaning "restore" (invariants 6/7).
 
 ## Approaches already tried and rejected
 

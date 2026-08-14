@@ -202,7 +202,21 @@ public class Prefs {
                 // name, and on some builds its PIN pad surfaces as a regular
                 // application window - which read as "another app took over"
                 // and triggered a restore mid-unlock.
-                || pkg.contains("honeyboard");
+                || pkg.contains("honeyboard")
+                || isTransientSurface(pkg);
+    }
+
+    /**
+     * Fullscreen system overlays that take the foreground briefly and then
+     * return to the app beneath them - unlike the watch face, seeing one does
+     * NOT mean the user left. The One UI media-output picker
+     * (com.samsung.android.wearable.media.sessions) auto-appears when a video
+     * starts playing; treating it as "another app" restored density mid-video
+     * and left YouTube mis-scaled. Keep this list narrow: anything added here
+     * holds the shrink while it is in front.
+     */
+    public static boolean isTransientSurface(String pkg) {
+        return pkg.contains("wearable.media.session");
     }
 
     private static String component(Context c) {
