@@ -202,6 +202,20 @@ platform jar when one is installed.
    app window; treating it as "another app" restored density mid-video. Keep
    the list narrow and NEVER add home/sysui packages to it - seeing the watch
    face must keep meaning "restore" (invariants 6/7).
+10. **UsageStats is the PRIMARY foreground truth (v5.11); events+scan are the
+    fallback.** Two platform facts forced this: (a) One UI Watch fires NO
+    accessibility event when an already-cached task is brought back to the
+    foreground (warm resume = silence), and (b) window ROOTS are unreadable
+    for surface-heavy apps - YouTube's root is null even while it is
+    definitely foreground. `usageForeground()` reads MOVE_TO_FOREGROUND /
+    MOVE_TO_BACKGROUND from UsageStatsManager (appop
+    `android:get_usage_stats`, granted by install.sh); "" means home (the
+    watch face is a wallpaper service and never RESUMEs - "last app paused"
+    IS home). The Heartbeat (3s screen-on / 30s idle) drives scans between
+    events. Tested 20/20 on SM-L705U across warm launches, direct app-to-app
+    switches at four densities, rapid cycling, playback exit, force-stop.
+    Rejected on the way: window-title matching (stale windows keep titles ->
+    false "watched app visible" -> restore misses).
 
 ## Approaches already tried and rejected
 

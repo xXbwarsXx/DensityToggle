@@ -104,6 +104,17 @@ else
   exit 1
 fi
 
+# Usage access: the service reads the system's usage ledger to know which
+# app is in front. Accessibility events alone miss "warm" re-opens of
+# already-running apps on One UI Watch (YouTube especially), so without this
+# the shrink can fail to apply. Appop-gated like the main grant.
+echo "==> Granting usage access (reliable foreground-app detection)..."
+if $ADB shell appops set $PKG android:get_usage_stats allow 2>/dev/null; then
+  echo "    allowed  <-- good"
+else
+  echo "    could not set - detection falls back to a less reliable mode"
+fi
+
 # Rotation lock (default ON). WHY: shrinking density makes phone apps use
 # their tablet layouts, and tablet layouts honour sensor rotation - so apps
 # start flipping sideways when you tilt your wrist. The normal auto-rotate

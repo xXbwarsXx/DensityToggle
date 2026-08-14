@@ -52,6 +52,7 @@ No magic — four commands you could run yourself, all listed in
 | Install | `adb install -r DensityToggle.apk` | the app itself |
 | Grant | `adb shell pm grant com.dt.toggle android.permission.WRITE_SECURE_SETTINGS` | the one permission density changing needs — Android has no dialog for it, `adb` is the only way |
 | Verify | `adb shell dumpsys package com.dt.toggle \| grep WRITE_SECURE_SETTINGS` | confirms `granted=true` |
+| Usage access | `adb shell appops set com.dt.toggle android:get_usage_stats allow` | lets the service read *which app is in front* from the system's usage ledger — accessibility events alone miss warm re-opens of running apps (YouTube especially). It reads app-switch timestamps, not content |
 | Rotation lock (default; skip with `--no-lock-rotation`) | `adb shell cmd window fixed-to-user-rotation enabled` | pins the screen upright so shrunk apps stop rotating with your wrist; persists across reboots; undo with `…disabled` |
 
 Nothing else is changed, nothing runs on your computer afterwards, and the

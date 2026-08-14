@@ -43,6 +43,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
+echo ==^> Granting usage access ^(foreground-app detection^)...
+adb shell appops set %PKG% android:get_usage_stats allow
+
 if "%~2"=="--no-lock-rotation" (
   echo ==^> Rotation lock skipped.
 ) else (

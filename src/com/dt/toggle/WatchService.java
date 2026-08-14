@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Handler;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
@@ -98,10 +99,19 @@ public class WatchService extends AccessibilityService implements Runnable {
      */
     private static final long RESTORE_CONFIRM_MS = 800;
 
+    /**
+     * Heartbeat rescan intervals. One UI Watch emits NO accessibility event
+     * when a cached task is brought back to the foreground (warm resume), so
+     * events alone miss those transitions entirely - see Heartbeat.java.
+     */
+    private static final long HEARTBEAT_ON_MS = 3000;
+    private static final long HEARTBEAT_IDLE_MS = 30000;
+
     /** Logcat tag: read decisions live with `adb logcat -s DensityToggle`. */
     private static final String TAG = "DensityToggle";
 
     private final Handler handler = new Handler();
+    private Heartbeat heartbeat;
 
     /** Uptime until which self-induced reconfiguration events are ignored. */
     private long suppressUntil;
@@ -111,6 +121,19 @@ public class WatchService extends AccessibilityService implements Runnable {
 
     /** Last non-transient event package - fallback when getWindows() is unusable. */
     private String lastEventPkg;
+
+    /** When lastEventPkg was seen (uptime). Stale events must not be trusted
+     *  as "this app is in front" - see EVENT_FRESH_MS. */
+    private long lastEventAt;
+
+    /**
+     * How long an event package counts as evidence of the foreground app.
+     * Fresh = a watched app is launching (secure apps hide their window root,
+     * so the event is all we have). Stale = could be anything - a warm resume
+     * that fired no events once left lastEventPkg pointing at the PREVIOUS
+     * app, and trusting it applied the previous app's density to the new one.
+     */
+    private static final long EVENT_FRESH_MS = 4000;
 
     /** Uptime until which restores are held back for an in-flight launch. */
     private long holdRestoreUntil;
@@ -149,6 +172,30 @@ public class WatchService extends AccessibilityService implements Runnable {
         // shortly after connecting without waiting for an event.
         handler.removeCallbacks(this);
         handler.postDelayed(this, 1500);
+        // Start the warm-resume safety net (see Heartbeat.java).
+        if (heartbeat == null) {
+            heartbeat = new Heartbeat(this);
+        }
+        handler.removeCallbacks(heartbeat);
+        handler.postDelayed(heartbeat, HEARTBEAT_ON_MS);
+    }
+
+    /** Called by Heartbeat: rescan if the screen is on, then re-arm. */
+    void heartbeatTick() {
+        boolean interactive = true;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null) {
+                interactive = pm.isInteractive();
+            }
+        } catch (Throwable ignored) {
+            // Assume interactive; a spare scan is harmless.
+        }
+        if (interactive) {
+            run();
+        }
+        handler.postDelayed(heartbeat,
+                interactive ? HEARTBEAT_ON_MS : HEARTBEAT_IDLE_MS);
     }
 
     @Override
@@ -174,6 +221,7 @@ public class WatchService extends AccessibilityService implements Runnable {
                         + " watched=" + Prefs.watched(this).contains(pkg));
                 if (!Prefs.isIgnored(pkg)) {
                     lastEventPkg = pkg;
+                    lastEventAt = SystemClock.uptimeMillis();
                     // Launch shortcut 2: the splash window already carries the
                     // app's package. Shrink now - after the debounce the app
                     // has laid out at stock density and rescales badly.
@@ -290,6 +338,43 @@ public class WatchService extends AccessibilityService implements Runnable {
         Snapshot s = scan(watched);
         String own = getPackageName();
 
+        // Primary truth: UsageStats. The window scan is unreliable here -
+        // roots are unreadable for surface-heavy apps (YouTube, chronically)
+        // and warm resumes fire no events at all - but the system's own
+        // activity ledger always knows the foreground package. Needs the
+        // GET_USAGE_STATS appop (one adb line, done by the installer);
+        // without it usageForeground() returns UNKNOWN and the legacy
+        // event+scan heuristics below decide instead.
+        String usageFg = usageForeground();
+        if (usageFg != null) {
+            Log.d(TAG, "usage fg=" + ("".equals(usageFg) ? "(home)" : usageFg)
+                    + " ime=" + s.imeVisible
+                    + " shrunk=" + Prefs.autoShrunk(this));
+            if (usageFg.equals(own)) {
+                restoreCandidateAt = 0;
+                return; // our own screen is the manual control surface
+            }
+            if (watched.contains(usageFg)) {
+                holdRestoreUntil = 0;
+                restoreCandidateAt = 0;
+                if (s.imeVisible && Prefs.kbLiftFor(this, usageFg)
+                        && keyboardNeedsLift(usageFg)) {
+                    pauseForKeyboard();
+                } else {
+                    unpauseAndApply(usageFg);
+                }
+                return;
+            }
+            if (!"".equals(usageFg) && Prefs.isTransientSurface(usageFg)
+                    && Prefs.autoShrunk(this)) {
+                restoreCandidateAt = 0;
+                return; // media-output picker etc. - the app returns after
+            }
+            // Home, or a non-watched app.
+            maybeRestore();
+            return;
+        }
+
         // Secure apps (Bitwarden and every password manager set FLAG_SECURE)
         // hide their window content from accessibility, so the scan reads
         // active=null even while they are genuinely in front. Their EVENT
@@ -299,10 +384,20 @@ public class WatchService extends AccessibilityService implements Runnable {
         // reintroduce the watch-face-return blind spot.
         String eff = s.active;
         boolean fromEvent = false;
+        boolean staleWatchedEvent = false;
         if (eff == null && s.anyAppWindow && lastEventPkg != null
                 && !lastEventPkg.equals(own) && watched.contains(lastEventPkg)) {
-            eff = lastEventPkg;
-            fromEvent = true;
+            if (now - lastEventAt <= EVENT_FRESH_MS) {
+                eff = lastEventPkg;
+                fromEvent = true;
+            } else {
+                // Unreadable app window and only a stale watched event to go
+                // on: do NOT infer the foreground from it (a silent warm
+                // resume once got the PREVIOUS app's density applied), and do
+                // not restore either (an idle secure app looks exactly like
+                // this). Hold; the heartbeat resolves it within seconds.
+                staleWatchedEvent = true;
+            }
         }
 
         Log.d(TAG, "scan auth=" + s.authoritative + " active=" + s.active
@@ -349,6 +444,12 @@ public class WatchService extends AccessibilityService implements Runnable {
                 restoreCandidateAt = 0;
                 Log.d(TAG, "-> transient surface over watched app: hold");
                 return; // transient system surface above a watched app - hold
+            }
+            if (staleWatchedEvent && Prefs.autoShrunk(this)) {
+                restoreCandidateAt = 0;
+                Log.d(TAG, "-> unreadable app window, stale watched event ("
+                        + lastEventPkg + "): hold");
+                return;
             }
             if (s.active != null && Prefs.isTransientSurface(s.active)
                     && Prefs.autoShrunk(this)) {
@@ -415,6 +516,57 @@ public class WatchService extends AccessibilityService implements Runnable {
         }
         restoreCandidateAt = 0;
         restoreIfAuto();
+    }
+
+    /**
+     * The foreground package according to UsageStats, the system's own
+     * activity ledger:
+     *
+     *   "com.x.y"  a package's activity is resumed and not yet paused
+     *   ""         everything paused - the watch face / home is showing
+     *              (the watch face is a wallpaper service, so it never fires
+     *              a RESUMED event of its own; "last app paused" IS home)
+     *   null       no usable data (appop not granted, or empty window) -
+     *              caller must fall back to the event+scan heuristics
+     */
+    private String usageForeground() {
+        try {
+            android.app.usage.UsageStatsManager usm =
+                    (android.app.usage.UsageStatsManager)
+                            getSystemService("usagestats");
+            if (usm == null) {
+                return null;
+            }
+            long now = System.currentTimeMillis();
+            android.app.usage.UsageEvents ev =
+                    usm.queryEvents(now - 3600_000L, now);
+            if (ev == null) {
+                return null;
+            }
+            android.app.usage.UsageEvents.Event e =
+                    new android.app.usage.UsageEvents.Event();
+            String fg = null;
+            boolean sawAny = false;
+            while (ev.hasNextEvent()) {
+                ev.getNextEvent(e);
+                int t = e.getEventType();
+                if (t == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    fg = e.getPackageName();
+                    sawAny = true;
+                } else if (t == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND) {
+                    sawAny = true;
+                    if (fg != null && fg.equals(e.getPackageName())) {
+                        fg = null; // it left and nothing resumed since: home
+                    }
+                }
+            }
+            if (!sawAny) {
+                return null; // no data - likely the appop is missing
+            }
+            return fg == null ? "" : fg;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     /**
@@ -572,6 +724,9 @@ public class WatchService extends AccessibilityService implements Runnable {
     @Override
     public boolean onUnbind(Intent intent) {
         handler.removeCallbacks(this);
+        if (heartbeat != null) {
+            handler.removeCallbacks(heartbeat);
+        }
         restoreIfAuto();
         return super.onUnbind(intent);
     }

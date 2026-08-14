@@ -94,6 +94,10 @@ adb shell pm grant com.dt.toggle android.permission.WRITE_SECURE_SETTINGS
 
 # 3. verify it worked - look for granted=true
 adb shell dumpsys package com.dt.toggle | grep WRITE_SECURE_SETTINGS
+
+# 4. usage access - reliable foreground-app detection. Without it the service
+#    misses "warm" re-opens of already-running apps (YouTube especially).
+adb shell appops set com.dt.toggle android:get_usage_stats allow
 ```
 
 **Rotation lock (the script applies this by default).** Shrunk phone apps use
