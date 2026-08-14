@@ -40,8 +40,6 @@ import java.util.Set;
  * evaluation reads getWindows() to see what is actually on screen:
  *
  *   - active application window is a watched app  -> shrink to its dpi
- *   - ...but the keyboard is up, full-size typing is on, AND the app is
- *     shrunk below KB_SAFE_DPI                     -> lift the shrink while typing
  *   - a watched app still has a window up but a system surface (shade,
  *     dialog) took focus                          -> hold, it is transient
  *   - no watched app on screen at all             -> restore
@@ -86,14 +84,6 @@ public class WatchService extends AccessibilityService
      */
     private static final long LAUNCH_GRACE_MS = 2500;
 
-    /**
-     * A keyboard over an app shrunk at or above this density is left alone.
-     * Lifting only helps at very low dpi, where the watch keyboard switches to
-     * a phone/tablet layout whose gestures break; above it, lifting just makes
-     * the app resize distractingly the instant a field is focused. Apps that
-     * auto-focus a field on launch (Bitwarden's unlock) were the worst case.
-     */
-    private static final int KB_SAFE_DPI = 190;
 
     /**
      * After the service changes density, ignore the burst of window events the
@@ -385,12 +375,7 @@ public class WatchService extends AccessibilityService
             if (watched.contains(usageFg)) {
                 holdRestoreUntil = 0;
                 restoreCandidateAt = 0;
-                if (s.imeVisible && Prefs.kbLiftFor(this, usageFg)
-                        && keyboardNeedsLift(usageFg)) {
-                    pauseForKeyboard();
-                } else {
-                    unpauseAndApply(usageFg);
-                }
+                applyFor(usageFg);
                 setChipFor(usageFg,
                         Prefs.reachMode(this) != Prefs.REACH_OFF
                                 && Prefs.reachAllowedFor(this, usageFg));
@@ -456,14 +441,8 @@ public class WatchService extends AccessibilityService
             if (eff != null && watched.contains(eff)) {
                 holdRestoreUntil = 0; // launch confirmed, grace no longer needed
                 restoreCandidateAt = 0;
-                if (s.imeVisible && Prefs.kbLiftFor(this, eff)
-                        && keyboardNeedsLift(eff)) {
-                    Log.d(TAG, "-> watched active + ime: keyboard lift");
-                    pauseForKeyboard();
-                } else {
-                    Log.d(TAG, "-> watched active: apply " + eff);
-                    unpauseAndApply(eff);
-                }
+                Log.d(TAG, "-> watched active: apply " + eff);
+                applyFor(eff);
                 setChipFor(eff, Prefs.reachMode(this) != Prefs.REACH_OFF
                         && Prefs.reachAllowedFor(this, eff));
                 // fromEvent means the active window was unreadable (a secure
@@ -521,7 +500,7 @@ public class WatchService extends AccessibilityService
         }
         if (watched.contains(pkg)) {
             holdRestoreUntil = 0;
-            unpauseAndApply(pkg);
+            applyFor(pkg);
         } else {
             maybeRestore();
         }
@@ -683,49 +662,13 @@ public class WatchService extends AccessibilityService
         }
     }
 
-    /**
-     * Full-size typing: lift the auto shrink while the keyboard is up so it
-     * lays out in its watch bucket (very low dpi makes the screen report
-     * phone/tablet widths and the keyboard's gestures break). The shrink
-     * stays logically active - autoPkg/appliedDpi are kept - and comes back
-     * in unpauseAndApply() when the keyboard hides. Manual shrinks are left
-     * alone (invariant 5).
-     */
-    private void pauseForKeyboard() {
-        if (!Prefs.autoShrunk(this) || Prefs.kbPaused(this)) {
-            return; // nothing to lift, or already lifted
-        }
-        if (Density.reset()) {
-            Prefs.setKbPaused(this, true);
-            markChanged();
-        }
-    }
 
-    /**
-     * Only lift for the keyboard when the app is shrunk small enough that the
-     * watch keyboard would otherwise fall into a broken layout. Above the
-     * threshold the keyboard is fine as-is, so we leave density locked and the
-     * app never resizes mid-typing.
-     */
-    private boolean keyboardNeedsLift(String pkg) {
-        return Prefs.dpiFor(this, pkg) < KB_SAFE_DPI;
-    }
 
     /** Start the cooldown that ignores the reconfiguration our change causes. */
     private void markChanged() {
         suppressUntil = SystemClock.uptimeMillis() + COOLDOWN_MS;
     }
 
-    /** Undo a keyboard pause if one is in effect, then shrink for pkg. */
-    private void unpauseAndApply(String pkg) {
-        if (Prefs.kbPaused(this)) {
-            Prefs.setKbPaused(this, false);
-            // The applied markers still describe the lifted shrink, which
-            // would make applyFor() think it is already in effect.
-            Prefs.setAppliedDpi(this, -1);
-        }
-        applyFor(pkg);
-    }
 
     /**
      * Shrink to pkg's own density, re-applying when it differs from what's set.
@@ -755,13 +698,10 @@ public class WatchService extends AccessibilityService
         if (!Prefs.autoShrunk(this)) {
             return;
         }
-        // If the shrink was lifted for the keyboard, density is already at
-        // stock and reset() is a harmless no-op; the flags still need clearing.
         if (Density.reset()) {
             Prefs.setAutoShrunk(this, false);
             Prefs.setAutoPkg(this, "");
             Prefs.setAppliedDpi(this, -1);
-            Prefs.setKbPaused(this, false);
             markChanged();
             Log.d(TAG, "RESTORE density to stock");
         }

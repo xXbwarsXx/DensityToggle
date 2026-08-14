@@ -40,8 +40,6 @@ public class AppPickerActivity extends Activity
     private static final String TAG_DPI = "dpi:";
     /** Value labels are tagged "rst:<pkg>"; long-press resets to default. */
     private static final String TAG_RESET = "rst:";
-    /** Keyboard chips are tagged "kb:<pkg>"; tap flips lift vs stay-shrunk. */
-    private static final String TAG_KB = "kb:";
     /** Reach chips are tagged "rch:<pkg>"; tap flips the button for this app. */
     private static final String TAG_RCH = "rch:";
 
@@ -53,7 +51,6 @@ public class AppPickerActivity extends Activity
     private final HashMap<String, TextView> names = new HashMap<String, TextView>();
     private final HashMap<String, TextView> values = new HashMap<String, TextView>();
     private final HashMap<String, View> steppers = new HashMap<String, View>();
-    private final HashMap<String, TextView> kbChips = new HashMap<String, TextView>();
     private final HashMap<String, TextView> rchChips = new HashMap<String, TextView>();
 
     /** Named, not anonymous - see class comment. */
@@ -94,7 +91,6 @@ public class AppPickerActivity extends Activity
 
         list.addView(Ui.label(this,
                 "Hold − / + for bigger steps\nHold a size to follow the default\n"
-                        + "Full-size typing only acts when the\napp's size is below 190\n"
                         + "Saved automatically",
                 9, Ui.MUTED), rowLp(14));
 
@@ -123,10 +119,6 @@ public class AppPickerActivity extends Activity
             styleRow(pkg);
         } else if (tag.startsWith(TAG_DPI)) {
             step(tag, 1);
-        } else if (tag.startsWith(TAG_KB)) {
-            String pkg = tag.substring(TAG_KB.length());
-            Prefs.setKbLiftFor(this, pkg, !Prefs.kbLiftFor(this, pkg));
-            refreshKb(pkg);
         } else if (tag.startsWith(TAG_RCH)) {
             String pkg = tag.substring(TAG_RCH.length());
             Prefs.setReachAllowedFor(this, pkg, !Prefs.reachAllowedFor(this, pkg));
@@ -233,17 +225,6 @@ public class AppPickerActivity extends Activity
 
         card.addView(row, rowLp(2));
 
-        // Per-app keyboard behaviour chip, shown while the app is selected.
-        TextView kb = new TextView(this);
-        kb.setTextSize(11);
-        kb.setTypeface(Ui.medium());
-        kb.setGravity(Gravity.CENTER);
-        kb.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
-        kb.setClickable(true);
-        kb.setFocusable(true);
-        kb.setTag(TAG_KB + e.pkg);
-        kb.setOnClickListener(this);
-        card.addView(kb, rowLp(6));
 
         // Per-app Reach override chip, shown while the app is selected.
         TextView rch = new TextView(this);
@@ -262,7 +243,6 @@ public class AppPickerActivity extends Activity
         names.put(e.pkg, name);
         values.put(e.pkg, value);
         steppers.put(e.pkg, row);
-        kbChips.put(e.pkg, kb);
         rchChips.put(e.pkg, rch);
         styleRow(e.pkg);
 
@@ -282,16 +262,11 @@ public class AppPickerActivity extends Activity
         String label = labels.get(pkg);
         name.setText(on ? "✓  " + label : label);
         stepper.setVisibility(on ? View.VISIBLE : View.GONE);
-        TextView kb = kbChips.get(pkg);
-        if (kb != null) {
-            kb.setVisibility(on ? View.VISIBLE : View.GONE);
-        }
         TextView rch = rchChips.get(pkg);
         if (rch != null) {
             rch.setVisibility(on ? View.VISIBLE : View.GONE);
         }
         refreshValue(pkg);
-        refreshKb(pkg);
         refreshRch(pkg);
     }
 
@@ -307,24 +282,6 @@ public class AppPickerActivity extends Activity
         rch.setBackground(Ui.roundBg(this, Ui.SURFACE_HIGH, 20));
     }
 
-    /**
-     * The keyboard chip: does this app lift back to full size when a keyboard
-     * appears, or stay shrunk? PIN pads (Bitwarden) want to stay shrunk;
-     * lifting makes them bounce between densities. Only matters at small
-     * densities anyway - above ~190 dpi the app never lifts regardless.
-     */
-    private void refreshKb(String pkg) {
-        TextView kb = kbChips.get(pkg);
-        if (kb == null) {
-            return;
-        }
-        boolean lift = Prefs.kbLiftFor(this, pkg);
-        kb.setText(lift
-                ? "⌨  Full-size typing: ON\ngrows to stock while the keyboard is up"
-                : "⌨  Full-size typing: off\nkeeps this size while typing");
-        kb.setTextColor(lift ? Ui.PRIMARY : Ui.ON_BG);
-        kb.setBackground(Ui.roundBg(this, Ui.SURFACE_HIGH, 20));
-    }
 
     private void refreshValue(String pkg) {
         TextView value = values.get(pkg);

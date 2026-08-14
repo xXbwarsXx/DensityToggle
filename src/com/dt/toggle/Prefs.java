@@ -21,10 +21,6 @@ public class Prefs {
     private static final String K_APPLIED = "auto_applied";
     /** Per-app override, K_APP_DPI + package name -> int. */
     private static final String K_APP_DPI = "dpi.";
-    private static final String K_KB_PAUSE = "kb_pause";
-    private static final String K_KB_PAUSED = "kb_paused";
-    /** Per-app full-size-typing override, K_APP_KB + package -> boolean. */
-    private static final String K_APP_KB = "kb.";
     private static final String K_REACH = "reach";
     private static final String K_REACH_MODE = "reach_mode";
     private static final String K_REACH_ALPHA = "reach_alpha";
@@ -114,51 +110,6 @@ public class Prefs {
         get(c).edit().putInt(K_APPLIED, dpi).apply();
     }
 
-    /**
-     * Setting: lift the shrink while the keyboard is on screen. Off by
-     * default - lifting mid-typing makes apps resize distractingly, and PIN
-     * pads (Bitwarden) bounce between densities. Turn it on per app only when
-     * a real text keyboard's gestures break at a very low density; even then
-     * it only acts below KB_SAFE_DPI.
-     */
-    public static boolean kbPause(Context c) {
-        return get(c).getBoolean(K_KB_PAUSE, false);
-    }
-
-    public static void setKbPause(Context c, boolean v) {
-        get(c).edit().putBoolean(K_KB_PAUSE, v).apply();
-    }
-
-    /**
-     * Per-app override of the full-size typing setting. Unset apps follow the
-     * global default live; once toggled in the picker the app is pinned.
-     * Bitwarden-style PIN screens want "stay shrunk": their keyboard is a
-     * numeric pad that works fine tiny, and lifting for it makes the app
-     * bounce between densities on every unlock.
-     */
-    public static boolean kbLiftFor(Context c, String pkg) {
-        return get(c).getBoolean(K_APP_KB + pkg, kbPause(c));
-    }
-
-    public static boolean hasKbLiftFor(Context c, String pkg) {
-        return get(c).contains(K_APP_KB + pkg);
-    }
-
-    public static void setKbLiftFor(Context c, String pkg, boolean v) {
-        get(c).edit().putBoolean(K_APP_KB + pkg, v).apply();
-    }
-
-    /**
-     * State: an auto shrink is logically active but temporarily lifted for
-     * the keyboard. autoPkg/appliedDpi keep describing the shrink to restore.
-     */
-    public static boolean kbPaused(Context c) {
-        return get(c).getBoolean(K_KB_PAUSED, false);
-    }
-
-    public static void setKbPaused(Context c, boolean v) {
-        get(c).edit().putBoolean(K_KB_PAUSED, v).apply();
-    }
 
     /** Density used by the manual SHRINK button. */
     public static int manualDpi(Context c, int stock) {

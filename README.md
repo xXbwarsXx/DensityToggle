@@ -73,12 +73,6 @@ apps**). A main-screen **Auto size · default** applies to apps without their
 own value. Hold a value to make it follow the default again; hold −/+ for
 bigger steps.
 
-### Per-app "Full-size typing"
-Some watch keyboards break their gestures at very low densities. Each app has a
-**Full-size typing** chip: when on, the display grows back to stock while the
-keyboard is up, then re-shrinks when it closes. It's off by default and only
-ever acts below 190 dpi, so PIN pads and normal typing don't bounce.
-
 ### Works with secure apps
 Password managers (Bitwarden, etc.) set `FLAG_SECURE`, which hides their screen
 from other apps. Density Toggle identifies the foreground app from **window

@@ -17,6 +17,13 @@ afterwards. Auto-first since v5.9:
   own density (default from the main screen, per-app override in the picker)
   and its own full-size-typing setting (per-app chip in the picker; no global
   toggle anymore).
+- **"Full-size typing" was removed in v5.15** after empirical retesting: the
+  current One UI Watch keyboard works fine at low densities (its
+  numbers/symbols gesture functions at 140), so lifting density while the
+  keyboard was up no longer bought anything and cost a chip + a state
+  machine. If keyboard breakage at low dpi ever returns, the git history has
+  the whole implementation (kbPause/kbPaused/kbLiftFor + KB_SAFE_DPI=190) -
+  re-test on the device before resurrecting it.
 - **Reach** (v5.12, optional, off by default): corner controls of phone
   layouts are physically outside the round panel at every density - overscan
   was removed in Android 11 and One UI Watch's WM coerces freeform back to

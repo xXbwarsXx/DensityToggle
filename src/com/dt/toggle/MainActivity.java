@@ -16,10 +16,9 @@ import android.widget.Toast;
 /**
  * Main watch screen, Material 3 expressive style (see Ui.java).
  *
- * v5.9: the manual shrink workflow is gone - the app is auto-first. The only
- * manual control left is a "Restore to stock" pill that appears while the
- * screen is actually shrunk, as the escape hatch that doesn't need adb.
- * Keyboard (full-size typing) behaviour is configured per app in the picker.
+ * Auto-first: the only manual control is a "Restore to stock" pill that
+ * appears while the screen is actually shrunk - the escape hatch that doesn't
+ * need adb. Sizes and Reach are configured per app in the picker.
  *
  * No anonymous inner classes anywhere in this project - R8 8.2.2 (build-tools
  * 34.0.0) crashes dexing them. The activity is its own OnClickListener /
@@ -120,7 +119,7 @@ public class MainActivity extends Activity
         root.addView(restoreBtn, rowLp(14));
 
         TextView hint = Ui.label(this,
-                "Sizes and keyboard behaviour are\nper app in Choose apps\nHold − / + for bigger steps",
+                "Sizes and Reach are per app\nin Choose apps\nHold − / + for bigger steps",
                 9, Ui.MUTED);
         root.addView(hint, rowLp(10));
 
@@ -156,7 +155,6 @@ public class MainActivity extends Activity
             Prefs.setAutoShrunk(this, false);
             Prefs.setAutoPkg(this, "");
             Prefs.setAppliedDpi(this, -1);
-            Prefs.setKbPaused(this, false);
         } else if (tag.startsWith(TAG_STEP)) {
             step(tag, 1);
         } else if (tag.startsWith(TAG_RALPHA)) {
