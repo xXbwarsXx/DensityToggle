@@ -106,14 +106,24 @@ adb shell cmd window fixed-to-user-rotation enabled    # undo: ...disabled
 
 The system remembers it across reboots.
 
-### Reach (optional)
+### Reach
 Round screens physically clip the corners of rectangular phone layouts, and no
 density setting can move a corner button into the visible circle. **Reach** is
-the workaround: a small ⌕ button — shown only while a watched app is shrunk —
-opens a list of the app's clickable controls that sit outside the circle and
-taps them for you (accessibility proxy-click; the control doesn't need to be
-visible to be clicked). Toggle **Reach button** in the app; off by default.
-Doesn't work for apps that hide their UI tree from accessibility (YouTube).
+the workaround: a small translucent ⌕ button opens a list of the app's
+clickable controls that sit outside the circle — named by the app, or by
+position ("bottom-right control") when the app doesn't name them — and taps
+them for you (accessibility proxy-click; a control doesn't need to be visible
+to be clicked).
+
+- **Modes** (main screen): off · **shrunk apps** (default) · all apps —
+  "all apps" serves unshrunk third-party apps too, since corners are clipped
+  at stock density as well. System apps never get the button.
+- **Per-app override**: each app in Choose apps has a "⌕ Reach button" chip
+  to hide the button just there.
+- **Transparency**: adjustable 10–90% on the main screen (greyed out while
+  Reach is off).
+- Works for any app that exposes its UI tree; apps that hide it show
+  "no hidden controls found".
 
 ### Restore-to-stock escape hatch
 A **Restore to stock** button appears on the main screen whenever the display

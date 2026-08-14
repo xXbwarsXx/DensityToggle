@@ -26,6 +26,10 @@ public class Prefs {
     /** Per-app full-size-typing override, K_APP_KB + package -> boolean. */
     private static final String K_APP_KB = "kb.";
     private static final String K_REACH = "reach";
+    private static final String K_REACH_MODE = "reach_mode";
+    private static final String K_REACH_ALPHA = "reach_alpha";
+    /** Per-app Reach override, K_APP_REACH + package -> boolean (default on). */
+    private static final String K_APP_REACH = "reach.";
 
     public static final int DEFAULT_AUTO_DPI = 140;
 
@@ -187,18 +191,55 @@ public class Prefs {
     }
 
     /**
-     * Setting: show the Reach button - a small floating control, visible only
-     * while a watched app is shrunk, that lists the app's clickable controls
-     * hidden outside the round display and taps them by proxy. Off by
-     * default; corner buttons are physically unreachable on round hardware
-     * and this is the only workaround that exists (see CLAUDE.md).
+     * Reach mode - the floating button that lists an app's clickable controls
+     * hidden outside the round display and taps them by proxy. Corner
+     * controls are physically unreachable on round hardware at ANY density
+     * (this affects unshrunk apps too), and proxy-clicking is the only
+     * workaround that exists (see CLAUDE.md).
+     *
+     *   OFF      never shown (default)
+     *   WATCHED  shown while a watched app is in front
+     *   ALL      shown for every app except home and this app
      */
-    public static boolean reach(Context c) {
-        return get(c).getBoolean(K_REACH, false);
+    public static final int REACH_OFF = 0;
+    public static final int REACH_WATCHED = 1;
+    public static final int REACH_ALL = 2;
+
+    public static int reachMode(Context c) {
+        // Default ON for scaled apps: shrinking is what pushes controls into
+        // the clipped corners, so a shrunk app gets the workaround out of the
+        // box. The main-screen pill cycles off / shrunk apps / all apps.
+        return get(c).getInt(K_REACH_MODE, REACH_WATCHED);
     }
 
-    public static void setReach(Context c, boolean v) {
-        get(c).edit().putBoolean(K_REACH, v).apply();
+    public static void setReachMode(Context c, int mode) {
+        get(c).edit().putInt(K_REACH_MODE, mode).apply();
+    }
+
+    /** Reach chip opacity, percent (10-90). Default matches the design's
+     *  translucent grey (~35%). */
+    public static final int DEFAULT_REACH_ALPHA = 35;
+
+    public static int reachAlpha(Context c) {
+        return get(c).getInt(K_REACH_ALPHA, DEFAULT_REACH_ALPHA);
+    }
+
+    public static void setReachAlpha(Context c, int pct) {
+        get(c).edit().putInt(K_REACH_ALPHA,
+                Math.max(10, Math.min(90, pct))).apply();
+    }
+
+    /**
+     * Per-app Reach override: whether the chip may show for this app when the
+     * global mode would allow it. Default true - the picker chip turns it off
+     * for apps where the button is noise.
+     */
+    public static boolean reachAllowedFor(Context c, String pkg) {
+        return get(c).getBoolean(K_APP_REACH + pkg, true);
+    }
+
+    public static void setReachAllowedFor(Context c, String pkg, boolean v) {
+        get(c).edit().putBoolean(K_APP_REACH + pkg, v).apply();
     }
 
     // ------------------------------------------------- accessibility self-enable

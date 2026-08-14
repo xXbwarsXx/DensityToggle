@@ -133,6 +133,13 @@ public class WatchService extends AccessibilityService
     private final ArrayList<AccessibilityNodeInfo> reachNodes =
             new ArrayList<AccessibilityNodeInfo>();
 
+    /** Foreground package the chip was last shown for - a change closes the
+     *  panel so stale entries never hover over a different app. */
+    private String chipPkg;
+
+    /** Opacity the chip was last built with; a settings change rebuilds it. */
+    private int chipAlpha = -1;
+
     /** Uptime until which self-induced reconfiguration events are ignored. */
     private long suppressUntil;
 
@@ -372,6 +379,7 @@ public class WatchService extends AccessibilityService
                     + " shrunk=" + Prefs.autoShrunk(this));
             if (usageFg.equals(own)) {
                 restoreCandidateAt = 0;
+                setChipFor(usageFg, false);
                 return; // our own screen is the manual control surface
             }
             if (watched.contains(usageFg)) {
@@ -383,7 +391,9 @@ public class WatchService extends AccessibilityService
                 } else {
                     unpauseAndApply(usageFg);
                 }
-                setChip(true);
+                setChipFor(usageFg,
+                        Prefs.reachMode(this) != Prefs.REACH_OFF
+                                && Prefs.reachAllowedFor(this, usageFg));
                 return;
             }
             if (!"".equals(usageFg) && Prefs.isTransientSurface(usageFg)
@@ -391,8 +401,15 @@ public class WatchService extends AccessibilityService
                 restoreCandidateAt = 0;
                 return; // media-output picker etc. - the app returns after
             }
-            // Home, or a non-watched app.
-            setChip(false);
+            // Home, or a non-watched app. In ALL mode the chip serves every
+            // real THIRD-PARTY app - corners are clipped at stock density
+            // too. System apps (Settings, sysui surfaces) are excluded: they
+            // are designed for the round screen and never need reaching.
+            boolean otherApp = !"".equals(usageFg) && !Prefs.isIgnored(usageFg)
+                    && !isSystemApp(usageFg);
+            setChipFor(usageFg,
+                    otherApp && Prefs.reachMode(this) == Prefs.REACH_ALL
+                            && Prefs.reachAllowedFor(this, usageFg));
             maybeRestore();
             return;
         }
@@ -432,6 +449,7 @@ public class WatchService extends AccessibilityService
         if (s.authoritative) {
             if (own.equals(s.active)) {
                 restoreCandidateAt = 0;
+                setChipFor(own, false);
                 Log.d(TAG, "-> own app, no action");
                 return; // our own screen is the manual control surface
             }
@@ -446,7 +464,8 @@ public class WatchService extends AccessibilityService
                     Log.d(TAG, "-> watched active: apply " + eff);
                     unpauseAndApply(eff);
                 }
-                setChip(true);
+                setChipFor(eff, Prefs.reachMode(this) != Prefs.REACH_OFF
+                        && Prefs.reachAllowedFor(this, eff));
                 // fromEvent means the active window was unreadable (a secure
                 // app) and we INFERRED the watched app from the last event.
                 // That inference can be a stale blind glimpse taken the instant
@@ -486,7 +505,11 @@ public class WatchService extends AccessibilityService
                 return;
             }
             Log.d(TAG, "-> nothing watched on screen: maybeRestore");
-            setChip(false);
+            boolean legacyOther = s.active != null && !own.equals(s.active)
+                    && !Prefs.isIgnored(s.active) && !isSystemApp(s.active);
+            setChipFor(s.active,
+                    legacyOther && Prefs.reachMode(this) == Prefs.REACH_ALL
+                            && Prefs.reachAllowedFor(this, s.active));
             maybeRestore();
             return;
         }
@@ -747,31 +770,43 @@ public class WatchService extends AccessibilityService
     // ------------------------------------------------------------------ reach
 
     /**
-     * Show or hide the Reach chip. Accessibility services may add
-     * TYPE_ACCESSIBILITY_OVERLAY windows without any extra permission. All
-     * sizes are physical pixels - the service's dp scales with the shrink,
-     * which would make the chip tiny exactly when it is needed.
+     * Show or hide the Reach chip for the given foreground package.
+     * Accessibility services may add TYPE_ACCESSIBILITY_OVERLAY windows
+     * without any extra permission. All sizes are physical pixels - the
+     * service's dp scales with the shrink, which would make the chip tiny
+     * exactly when it is needed.
      */
-    private void setChip(boolean show) {
-        if (!show || !Prefs.reach(this)) {
+    private void setChipFor(String pkg, boolean show) {
+        if (pkg != null && !pkg.equals(chipPkg)) {
+            closePanel(); // app changed - never show stale entries over it
+        }
+        chipPkg = pkg;
+        if (!show) {
             removeReachUi();
             return;
         }
-        if (reachChip != null) {
-            return; // already up
+        int wantAlpha = Prefs.reachAlpha(this);
+        if (reachChip != null && wantAlpha == chipAlpha) {
+            return; // already up at the right opacity
         }
+        removeReachUi(); // rebuild (first show, or transparency changed)
         try {
             WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
             int d = screenMin() / 10;
             TextView chip = new TextView(this);
             chip.setText("⌕");
             chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, d * 0.6f);
-            chip.setTextColor(0xFFEADDFF);
+            // Translucent grey; opacity is user-set (Prefs.reachAlpha). The
+            // glyph rides ~40% above the background so it stays legible at
+            // low settings without glowing at high ones.
+            int a = Math.round(wantAlpha * 2.55f);
+            chip.setTextColor((Math.min(255, a + 100) << 24) | 0xFFFFFF);
             chip.setGravity(Gravity.CENTER);
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(0xB34F378B);
+            bg.setColor((a << 24) | 0x707078);
             chip.setBackground(bg);
+            chipAlpha = wantAlpha;
             chip.setTag("chip");
             chip.setOnClickListener(this);
             WindowManager.LayoutParams lp = overlayParams(d, d);
@@ -843,9 +878,20 @@ public class WatchService extends AccessibilityService
             if (reachNodes.isEmpty()) {
                 list.addView(panelItem("No hidden controls found", "reachx", sw, 0xFF9A9AA6));
             } else {
+                ArrayList<String> seen = new ArrayList<String>();
                 for (int i = 0; i < reachNodes.size(); i++) {
-                    list.addView(panelItem(labelFor(reachNodes.get(i)),
-                            "reach:" + i, sw, 0xFFEADDFF));
+                    String label = labelFor(reachNodes.get(i));
+                    int dup = 0;
+                    for (int j = 0; j < seen.size(); j++) {
+                        if (seen.get(j).equals(label)) {
+                            dup++;
+                        }
+                    }
+                    seen.add(label);
+                    if (dup > 0) {
+                        label = label + " " + (dup + 1);
+                    }
+                    list.addView(panelItem(label, "reach:" + i, sw, 0xFFEADDFF));
                 }
             }
             list.addView(panelItem("✕  close", "reachx", sw, 0xFF9A9AA6));
@@ -971,7 +1017,27 @@ public class WatchService extends AccessibilityService
         if (id != null && id.contains("/")) {
             return id.substring(id.indexOf('/') + 1).replace('_', ' ');
         }
-        return "unnamed control";
+        // The app gave the control no name at all - describe where it is,
+        // which is what the user actually needs to pick the right one.
+        Rect b = new Rect();
+        n.getBoundsInScreen(b);
+        int sw = screenMin();
+        String v = b.centerY() < sw / 3 ? "top"
+                : b.centerY() > 2 * sw / 3 ? "bottom" : "middle";
+        String h = b.centerX() < sw / 3 ? "left"
+                : b.centerX() > 2 * sw / 3 ? "right" : "center";
+        return v + "-" + h + " control";
+    }
+
+    /** True for preinstalled/system packages; unknown packages count as
+     *  system so the chip errs on the side of staying hidden. */
+    private boolean isSystemApp(String pkg) {
+        try {
+            return (getPackageManager().getApplicationInfo(pkg, 0).flags
+                    & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+        } catch (Throwable t) {
+            return true;
+        }
     }
 
     private int screenMin() {

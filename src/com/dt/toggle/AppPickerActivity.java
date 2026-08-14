@@ -42,6 +42,8 @@ public class AppPickerActivity extends Activity
     private static final String TAG_RESET = "rst:";
     /** Keyboard chips are tagged "kb:<pkg>"; tap flips lift vs stay-shrunk. */
     private static final String TAG_KB = "kb:";
+    /** Reach chips are tagged "rch:<pkg>"; tap flips the button for this app. */
+    private static final String TAG_RCH = "rch:";
 
     private static final int HOLD_MULTIPLIER = 5;
 
@@ -52,6 +54,7 @@ public class AppPickerActivity extends Activity
     private final HashMap<String, TextView> values = new HashMap<String, TextView>();
     private final HashMap<String, View> steppers = new HashMap<String, View>();
     private final HashMap<String, TextView> kbChips = new HashMap<String, TextView>();
+    private final HashMap<String, TextView> rchChips = new HashMap<String, TextView>();
 
     /** Named, not anonymous - see class comment. */
     static class LabelComparator implements Comparator<Entry> {
@@ -124,6 +127,10 @@ public class AppPickerActivity extends Activity
             String pkg = tag.substring(TAG_KB.length());
             Prefs.setKbLiftFor(this, pkg, !Prefs.kbLiftFor(this, pkg));
             refreshKb(pkg);
+        } else if (tag.startsWith(TAG_RCH)) {
+            String pkg = tag.substring(TAG_RCH.length());
+            Prefs.setReachAllowedFor(this, pkg, !Prefs.reachAllowedFor(this, pkg));
+            refreshRch(pkg);
         }
     }
 
@@ -238,12 +245,25 @@ public class AppPickerActivity extends Activity
         kb.setOnClickListener(this);
         card.addView(kb, rowLp(6));
 
+        // Per-app Reach override chip, shown while the app is selected.
+        TextView rch = new TextView(this);
+        rch.setTextSize(11);
+        rch.setTypeface(Ui.medium());
+        rch.setGravity(Gravity.CENTER);
+        rch.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        rch.setClickable(true);
+        rch.setFocusable(true);
+        rch.setTag(TAG_RCH + e.pkg);
+        rch.setOnClickListener(this);
+        card.addView(rch, rowLp(6));
+
         labels.put(e.pkg, e.label);
         cards.put(e.pkg, card);
         names.put(e.pkg, name);
         values.put(e.pkg, value);
         steppers.put(e.pkg, row);
         kbChips.put(e.pkg, kb);
+        rchChips.put(e.pkg, rch);
         styleRow(e.pkg);
 
         list.addView(card, rowLp(8));
@@ -266,8 +286,25 @@ public class AppPickerActivity extends Activity
         if (kb != null) {
             kb.setVisibility(on ? View.VISIBLE : View.GONE);
         }
+        TextView rch = rchChips.get(pkg);
+        if (rch != null) {
+            rch.setVisibility(on ? View.VISIBLE : View.GONE);
+        }
         refreshValue(pkg);
         refreshKb(pkg);
+        refreshRch(pkg);
+    }
+
+    /** The Reach chip: does the floating ⌕ button appear for this app? */
+    private void refreshRch(String pkg) {
+        TextView rch = rchChips.get(pkg);
+        if (rch == null) {
+            return;
+        }
+        boolean allowed = Prefs.reachAllowedFor(this, pkg);
+        rch.setText(allowed ? "⌕  Reach button: on" : "⌕  Reach button: off");
+        rch.setTextColor(allowed ? Ui.PRIMARY : Ui.ON_BG);
+        rch.setBackground(Ui.roundBg(this, Ui.SURFACE_HIGH, 20));
     }
 
     /**

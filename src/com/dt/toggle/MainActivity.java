@@ -34,6 +34,8 @@ public class MainActivity extends Activity
     private static final String TAG_RESTORE = "restore";
     /** Step buttons are tagged "step:<delta>" - only the auto default now. */
     private static final String TAG_STEP = "step:";
+    /** Reach transparency steppers are tagged "ralpha:<delta-percent>". */
+    private static final String TAG_RALPHA = "ralpha:";
 
     /** Long-pressing a step button multiplies its delta by this. */
     private static final int HOLD_MULTIPLIER = 5;
@@ -45,6 +47,8 @@ public class MainActivity extends Activity
     private TextView reachBtn;
     private TextView restoreBtn;
     private TextView autoValue;
+    private TextView reachAlphaValue;
+    private LinearLayout reachAlphaCard;
     private TextView diag;
 
     private int stock = -1;
@@ -87,10 +91,25 @@ public class MainActivity extends Activity
         Ui.stylePill(pickBtn, Ui.SURFACE_HIGH, Ui.ON_BG);
         root.addView(pickBtn, rowLp(10));
 
+        // Subtle divider: the auto/density group ends here, Reach begins.
+        View divider = new View(this);
+        divider.setBackgroundColor(0x26FFFFFF);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 96), Math.max(1, Ui.dp(this, 1)));
+        divLp.topMargin = Ui.dp(this, 16);
+        divLp.gravity = Gravity.CENTER_HORIZONTAL;
+        root.addView(divider, divLp);
+
         reachBtn = Ui.pill(this, "Reach button");
         reachBtn.setTag(TAG_REACH);
         reachBtn.setOnClickListener(this);
-        root.addView(reachBtn, rowLp(10));
+        root.addView(reachBtn, rowLp(14));
+
+        reachAlphaCard = Ui.card(this);
+        reachAlphaCard.addView(Ui.label(this, "Reach button transparency", 11, Ui.MUTED));
+        reachAlphaValue = new TextView(this);
+        reachAlphaCard.addView(alphaStepperRow(reachAlphaValue), rowLp(6));
+        root.addView(reachAlphaCard, rowLp(10));
 
         // ---- escape hatch: only visible while actually shrunk --------------
         restoreBtn = Ui.pill(this, "Restore to stock");
@@ -128,7 +147,7 @@ public class MainActivity extends Activity
         if (TAG_AUTO.equals(tag)) {
             toggleAuto();
         } else if (TAG_REACH.equals(tag)) {
-            Prefs.setReach(this, !Prefs.reach(this));
+            Prefs.setReachMode(this, (Prefs.reachMode(this) + 1) % 3);
         } else if (TAG_PICK.equals(tag)) {
             startActivity(new Intent(this, AppPickerActivity.class));
             return;
@@ -140,6 +159,8 @@ public class MainActivity extends Activity
             Prefs.setKbPaused(this, false);
         } else if (tag.startsWith(TAG_STEP)) {
             step(tag, 1);
+        } else if (tag.startsWith(TAG_RALPHA)) {
+            stepAlpha(tag);
         }
         refresh();
     }
@@ -153,6 +174,56 @@ public class MainActivity extends Activity
             return true;
         }
         return false;
+    }
+
+    private void stepAlpha(String tag) {
+        try {
+            int delta = Integer.parseInt(tag.substring(TAG_RALPHA.length()));
+            Prefs.setReachAlpha(this, Prefs.reachAlpha(this) + delta);
+        } catch (NumberFormatException ignored) {
+            // malformed tag, nothing to do
+        }
+    }
+
+    /** A compact [-] NN% [+] row for the Reach chip opacity. */
+    private LinearLayout alphaStepperRow(TextView value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int size = Ui.dp(this, 44);
+
+        TextView minus = Ui.circleButton(this, "−");
+        minus.setTag(TAG_RALPHA + "-10");
+        minus.setOnClickListener(this);
+        row.addView(minus, new LinearLayout.LayoutParams(size, size));
+
+        value.setTextSize(20);
+        value.setTypeface(Ui.medium());
+        value.setTextColor(Ui.ON_BG);
+        value.setGravity(Gravity.CENTER);
+        row.addView(value, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView plus = Ui.circleButton(this, "+");
+        plus.setTag(TAG_RALPHA + "10");
+        plus.setOnClickListener(this);
+        row.addView(plus, new LinearLayout.LayoutParams(size, size));
+        return row;
+    }
+
+    /** Recursively enable/disable a card's controls (for greyed-out state). */
+    private void setCardEnabled(LinearLayout card, boolean enabled) {
+        card.setAlpha(enabled ? 1f : 0.35f);
+        for (int i = 0; i < card.getChildCount(); i++) {
+            View child = card.getChildAt(i);
+            child.setEnabled(enabled);
+            if (child instanceof LinearLayout) {
+                LinearLayout inner = (LinearLayout) child;
+                for (int j = 0; j < inner.getChildCount(); j++) {
+                    inner.getChildAt(j).setEnabled(enabled);
+                }
+            }
+        }
     }
 
     private void step(String tag, int multiplier) {
@@ -299,10 +370,19 @@ public class MainActivity extends Activity
                 on ? Ui.ON_PRIMARY : Ui.ON_BG);
         pickBtn.setText(n == 0 ? "Choose apps" : "Choose apps · " + n);
 
-        boolean reach = Prefs.reach(this);
-        reachBtn.setText(reach ? "Reach button · on" : "Reach button · off");
-        Ui.stylePill(reachBtn, reach ? Ui.PRIMARY : Ui.SURFACE_HIGH,
-                reach ? Ui.ON_PRIMARY : Ui.ON_BG);
+        int rm = Prefs.reachMode(this);
+        if (rm == Prefs.REACH_ALL) {
+            reachBtn.setText("Reach button · all apps");
+            Ui.stylePill(reachBtn, Ui.PRIMARY, Ui.ON_PRIMARY);
+        } else if (rm == Prefs.REACH_WATCHED) {
+            reachBtn.setText("Reach button · shrunk apps");
+            Ui.stylePill(reachBtn, Ui.PRIMARY_DIM, Ui.ON_PRIMARY_DIM);
+        } else {
+            reachBtn.setText("Reach button · off");
+            Ui.stylePill(reachBtn, Ui.SURFACE_HIGH, Ui.ON_BG);
+        }
+        reachAlphaValue.setText(Prefs.reachAlpha(this) + "%");
+        setCardEnabled(reachAlphaCard, rm != Prefs.REACH_OFF);
 
         restoreBtn.setVisibility(shrunk ? View.VISIBLE : View.GONE);
 
