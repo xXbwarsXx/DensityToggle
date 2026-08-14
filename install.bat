@@ -43,14 +43,13 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if "%~2"=="--lock-rotation" (
-  echo ==^> Locking rotation upright...
+if "%~2"=="--no-lock-rotation" (
+  echo ==^> Rotation lock skipped.
+) else (
+  echo ==^> Locking rotation upright ^(default^)...
   adb shell settings put system user_rotation 0
   adb shell cmd window fixed-to-user-rotation enabled
   echo    Undo anytime: adb shell cmd window fixed-to-user-rotation disabled
-) else (
-  echo Optional: stop apps rotating when you tilt your wrist:
-  echo   install.bat ^<ip:port^> --lock-rotation
 )
 
 echo.

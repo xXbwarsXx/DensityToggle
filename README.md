@@ -52,7 +52,7 @@ No magic — four commands you could run yourself, all listed in
 | Install | `adb install -r DensityToggle.apk` | the app itself |
 | Grant | `adb shell pm grant com.dt.toggle android.permission.WRITE_SECURE_SETTINGS` | the one permission density changing needs — Android has no dialog for it, `adb` is the only way |
 | Verify | `adb shell dumpsys package com.dt.toggle \| grep WRITE_SECURE_SETTINGS` | confirms `granted=true` |
-| Optional (`--lock-rotation`) | `adb shell cmd window fixed-to-user-rotation enabled` | pins the screen upright so shrunk apps stop rotating with your wrist; persists across reboots; undo with `…disabled` |
+| Rotation lock (default; skip with `--no-lock-rotation`) | `adb shell cmd window fixed-to-user-rotation enabled` | pins the screen upright so shrunk apps stop rotating with your wrist; persists across reboots; undo with `…disabled` |
 
 Nothing else is changed, nothing runs on your computer afterwards, and the
 grants survive reboots — the watch never needs the computer again.
@@ -89,15 +89,15 @@ When you tap a watched app, the shrink is applied *before* the app finishes
 launching, so it opens straight into the right size instead of visibly
 rescaling mid-launch.
 
-### Rotation lock (optional, via the installer)
+### Rotation lock (installer default, opt-out)
 A side effect of shrinking: phone apps switch to their *tablet* layouts, and
 tablet layouts rotate with the accelerometer — so apps flip sideways when you
 tilt your wrist. Android's auto-rotate setting can't stop this (apps that
 request sensor orientation bypass it), and the mode that can — the window
 manager's `fixed-to-user-rotation` — is guarded by a signature permission no
 sideloaded app can hold. So this is **not an in-app toggle**; it's one
-optional, persistent `adb` command, run for you by
-`install.sh --lock-rotation` (details in [INSTALL.md](INSTALL.md)):
+persistent `adb` command that the installer runs **by default** (skip with
+`--no-lock-rotation`; details in [INSTALL.md](INSTALL.md)):
 
 ```bash
 adb shell cmd window fixed-to-user-rotation enabled    # undo: ...disabled
