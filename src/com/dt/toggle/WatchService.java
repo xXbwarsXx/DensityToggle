@@ -784,6 +784,11 @@ public class WatchService extends AccessibilityService
             }
         } else if ("reachx".equals(tag)) {
             closePanel();
+        } else if ("keyboard".equals(tag)) {
+            // On a watch, Back first dismisses the IME when it is open; it
+            // does not activate an app's submit/enter action.
+            performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+            closePanel();
         } else if (tag.startsWith("reach:")) {
             try {
                 int i = Integer.parseInt(tag.substring(6));
@@ -814,6 +819,11 @@ public class WatchService extends AccessibilityService
             list.setBackground(bg);
             int pad = sw / 24;
             list.setPadding(pad, pad, pad, pad);
+
+            // This action is always present, even when there are no clipped
+            // controls. GLOBAL_ACTION_BACK dismisses the active IME on Wear OS
+            // without requiring a keyboard-specific API or permission.
+            list.addView(panelItem("⌨  Hide keyboard", "keyboard", sw, 0xFFEADDFF));
 
             if (reachNodes.isEmpty()) {
                 list.addView(panelItem("No hidden controls found", "reachx", sw, 0xFF9A9AA6));
