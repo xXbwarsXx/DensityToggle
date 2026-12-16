@@ -1,0 +1,65 @@
+name: Build DensityToggle APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: sdkmanager "platforms;android-25" "build-tools;30.0.3"
+
+      - name: Compile and package APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT="$SDK_ROOT/build-tools/30.0.3"
+          mkdir -p build/classes
+          javac -encoding UTF-8 --release 8 \
+            -cp "$SDK_ROOT/platforms/android-25/android.jar" \
+            -d build/classes \
+            src/com/dt/toggle/Density.java \
+            src/com/dt/toggle/Prefs.java \
+            src/com/dt/toggle/WatchService.java \
+            src/com/dt/toggle/AppPickerActivity.java \
+            src/com/dt/toggle/MainActivity.java
+          "$BT/d8" --release --lib "$SDK_ROOT/platforms/android-25/android.jar" \
+            --min-api 24 --output build build/classes/com/dt/toggle/*.class
+          "$BT/aapt" package -f -M AndroidManifest.xml -S res \
+            -I "$SDK_ROOT/platforms/android-25/android.jar" \
+            -F build/dt.unsigned.apk
+          ( cd build && "$BT/aapt" add dt.unsigned.apk classes.dex )
+          keytool -genkeypair -keystore build/dt.keystore -alias dt \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android -dname CN=DensityToggle
+          "$BT/apksigner" sign --ks build/dt.keystore \
+            --ks-pass pass:android --key-pass pass:android \
+            --out DensityToggle.apk build/dt.unsigned.apk
+          "$BT/apksigner" verify --verbose DensityToggle.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DensityToggle-APK
+          path: DensityToggle.apk
+          if-no-files-found: error
+          retention-days: 30
