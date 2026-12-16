@@ -853,7 +853,6 @@ public class WatchService extends AccessibilityService
                     count++;
                     CharSequence text = node.getText();
                     CharSequence desc = node.getContentDescription();
-                    CharSequence hint = node.getHintText();
                     List<AccessibilityNodeInfo.AccessibilityAction> actions =
                             node.getActionList();
                     StringBuilder actionText = new StringBuilder();
@@ -864,7 +863,7 @@ public class WatchService extends AccessibilityService
                     }
                     Log.i(TAG, "GBOARD_DIAG node#" + count
                             + " class=" + node.getClassName()
-                            + " text=" + text + " desc=" + desc + " hint=" + hint
+                            + " text=" + text + " desc=" + desc
                             + " id=" + node.getViewIdResourceName()
                             + " clickable=" + node.isClickable()
                             + " enabled=" + node.isEnabled()
