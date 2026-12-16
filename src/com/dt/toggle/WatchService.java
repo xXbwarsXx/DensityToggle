@@ -785,9 +785,15 @@ public class WatchService extends AccessibilityService
         } else if ("reachx".equals(tag)) {
             closePanel();
         } else if ("keyboard".equals(tag)) {
-            // On a watch, Back first dismisses the IME when it is open; it
-            // does not activate an app's submit/enter action.
-            performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+            // Dismiss the input-method window directly. Do NOT send GLOBAL_ACTION_BACK:
+            // on some Wear OS keyboards that action is also delivered to the app
+            // after the IME closes, navigating away from the current screen.
+            boolean dismissed = dismissKeyboard();
+            if (!dismissed) {
+                android.widget.Toast.makeText(this,
+                        "Could not find a keyboard dismiss control",
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
             closePanel();
         } else if (tag.startsWith("reach:")) {
             try {
@@ -801,6 +807,78 @@ public class WatchService extends AccessibilityService
             }
             closePanel();
         }
+    }
+
+    /**
+     * Dismiss the IME through its own accessibility window, never by sending
+     * Back to the foreground app. Prefer the window's ACTION_DISMISS, then
+     * look for a keyboard-provided hide/close button as a fallback.
+     */
+    private boolean dismissKeyboard() {
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows == null) {
+                return false;
+            }
+            for (int i = 0; i < windows.size(); i++) {
+                AccessibilityWindowInfo window = windows.get(i);
+                if (window == null
+                        || window.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                    continue;
+                }
+                AccessibilityNodeInfo root = null;
+                try {
+                    root = window.getRoot();
+                } catch (Throwable ignored) {
+                    // Try the next window.
+                }
+                if (root == null) {
+                    continue;
+                }
+                try {
+                    if (root.performAction(AccessibilityNodeInfo.ACTION_DISMISS)) {
+                        return true;
+                    }
+                } catch (Throwable ignored) {
+                    // Some IMEs do not expose ACTION_DISMISS.
+                }
+
+                ArrayDeque<AccessibilityNodeInfo> queue =
+                        new ArrayDeque<AccessibilityNodeInfo>();
+                queue.add(root);
+                while (!queue.isEmpty()) {
+                    AccessibilityNodeInfo node = queue.poll();
+                    if (node == null) {
+                        continue;
+                    }
+                    CharSequence text = node.getText();
+                    CharSequence description = node.getContentDescription();
+                    String label = ((text == null ? "" : text.toString()) + " "
+                            + (description == null ? "" : description.toString()))
+                            .toLowerCase();
+                    boolean hide = label.contains("hide keyboard")
+                            || label.contains("close keyboard")
+                            || label.contains("dismiss keyboard")
+                            || label.contains("hide input")
+                            || label.contains("keyboard hide")
+                            || label.contains("billentyűzet elrejt")
+                            || label.contains("billentyűzet bezár");
+                    if (hide && node.isEnabled() && node.isClickable()
+                            && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        return true;
+                    }
+                    for (int c = 0; c < node.getChildCount(); c++) {
+                        AccessibilityNodeInfo child = node.getChild(c);
+                        if (child != null) {
+                            queue.add(child);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Log.d(TAG, "keyboard dismiss failed: " + t.getClass().getSimpleName());
+        }
+        return false;
     }
 
     /** List the current app's clickable controls hidden outside the circle. */
