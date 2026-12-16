@@ -789,12 +789,14 @@ public class WatchService extends AccessibilityService
             // on some Wear OS keyboards that action is also delivered to the app
             // after the IME closes, navigating away from the current screen.
             boolean dismissed = dismissKeyboard();
-            if (!dismissed) {
+            if (dismissed) {
+                closePanel();
+            } else {
+                // Keep the panel available while diagnosing unsupported IME actions.
                 android.widget.Toast.makeText(this,
-                        "Could not find a keyboard dismiss control",
-                        android.widget.Toast.LENGTH_SHORT).show();
+                        "Gboard diagnostic saved to DensityToggle log",
+                        android.widget.Toast.LENGTH_LONG).show();
             }
-            closePanel();
         } else if (tag.startsWith("reach:")) {
             try {
                 int i = Integer.parseInt(tag.substring(6));
@@ -810,75 +812,86 @@ public class WatchService extends AccessibilityService
     }
 
     /**
-     * Dismiss the IME through its own accessibility window, never by sending
-     * Back to the foreground app. Prefer the window's ACTION_DISMISS, then
-     * look for a keyboard-provided hide/close button as a fallback.
+     * Try only IME-owned accessibility actions. Never send BACK here: on
+     * Wear OS that can escape the keyboard and reach the foreground app.
+     * Dump Gboard's actual accessibility tree for device-specific diagnosis.
      */
     private boolean dismissKeyboard() {
+        boolean foundIme = false;
+        boolean accepted = false;
         try {
             List<AccessibilityWindowInfo> windows = getWindows();
-            if (windows == null) {
-                return false;
-            }
+            Log.i(TAG, "GBOARD_DIAG windows=" + (windows == null ? -1 : windows.size()));
+            if (windows == null) return false;
             for (int i = 0; i < windows.size(); i++) {
                 AccessibilityWindowInfo window = windows.get(i);
-                if (window == null
-                        || window.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
-                    continue;
-                }
+                if (window == null) continue;
+                Log.i(TAG, "GBOARD_DIAG window[" + i + "] type=" + window.getType()
+                        + " title=" + window.getTitle()
+                        + " active=" + window.isActive()
+                        + " focused=" + window.isFocused()
+                        + " info=" + window);
+                if (window.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
+                foundIme = true;
                 AccessibilityNodeInfo root = null;
                 try {
                     root = window.getRoot();
-                } catch (Throwable ignored) {
-                    // Try the next window.
+                } catch (Throwable t) {
+                    Log.w(TAG, "GBOARD_DIAG getRoot failed", t);
                 }
                 if (root == null) {
+                    Log.w(TAG, "GBOARD_DIAG IME root is null");
                     continue;
                 }
-                try {
-                    if (root.performAction(AccessibilityNodeInfo.ACTION_DISMISS)) {
-                        return true;
-                    }
-                } catch (Throwable ignored) {
-                    // Some IMEs do not expose ACTION_DISMISS.
-                }
-
                 ArrayDeque<AccessibilityNodeInfo> queue =
                         new ArrayDeque<AccessibilityNodeInfo>();
                 queue.add(root);
-                while (!queue.isEmpty()) {
+                int count = 0;
+                while (!queue.isEmpty() && count < 250) {
                     AccessibilityNodeInfo node = queue.poll();
-                    if (node == null) {
-                        continue;
-                    }
+                    if (node == null) continue;
+                    count++;
                     CharSequence text = node.getText();
-                    CharSequence description = node.getContentDescription();
-                    String label = ((text == null ? "" : text.toString()) + " "
-                            + (description == null ? "" : description.toString()))
-                            .toLowerCase();
-                    boolean hide = label.contains("hide keyboard")
-                            || label.contains("close keyboard")
-                            || label.contains("dismiss keyboard")
-                            || label.contains("hide input")
-                            || label.contains("keyboard hide")
-                            || label.contains("billentyűzet elrejt")
-                            || label.contains("billentyűzet bezár");
-                    if (hide && node.isEnabled() && node.isClickable()
-                            && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                        return true;
+                    CharSequence desc = node.getContentDescription();
+                    CharSequence hint = node.getHintText();
+                    List<AccessibilityNodeInfo.AccessibilityAction> actions =
+                            node.getActionList();
+                    StringBuilder actionText = new StringBuilder();
+                    for (int x = 0; x < actions.size(); x++) {
+                        if (actionText.length() > 0) actionText.append(',');
+                        actionText.append(actions.get(x).getId())
+                                .append(':').append(actions.get(x).getLabel());
+                    }
+                    Log.i(TAG, "GBOARD_DIAG node#" + count
+                            + " class=" + node.getClassName()
+                            + " text=" + text + " desc=" + desc + " hint=" + hint
+                            + " id=" + node.getViewIdResourceName()
+                            + " clickable=" + node.isClickable()
+                            + " enabled=" + node.isEnabled()
+                            + " actions=[" + actionText + "]");
+                    for (int x = 0; x < actions.size(); x++) {
+                        if (actions.get(x).getId()
+                                == AccessibilityNodeInfo.ACTION_DISMISS) {
+                            boolean ok = node.performAction(
+                                    AccessibilityNodeInfo.ACTION_DISMISS);
+                            Log.i(TAG, "GBOARD_DIAG ACTION_DISMISS node#" + count
+                                    + " accepted=" + ok);
+                            accepted |= ok;
+                        }
                     }
                     for (int c = 0; c < node.getChildCount(); c++) {
                         AccessibilityNodeInfo child = node.getChild(c);
-                        if (child != null) {
-                            queue.add(child);
-                        }
+                        if (child != null) queue.add(child);
                     }
                 }
+                Log.i(TAG, "GBOARD_DIAG nodeCount=" + count);
             }
         } catch (Throwable t) {
-            Log.d(TAG, "keyboard dismiss failed: " + t.getClass().getSimpleName());
+            Log.e(TAG, "GBOARD_DIAG inspection failed", t);
         }
-        return false;
+        Log.i(TAG, "GBOARD_DIAG result imeFound=" + foundIme
+                + " actionAccepted=" + accepted);
+        return accepted;
     }
 
     /** List the current app's clickable controls hidden outside the circle. */
