@@ -11,42 +11,51 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android build tools
-        run: sdkmanager "platforms;android-25" "build-tools;30.0.3"
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          fi
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install "platforms;android-25" "build-tools;30.0.3"
 
       - name: Compile and package APK
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          BT="$SDK_ROOT/build-tools/30.0.3"
+          BT="$ANDROID_HOME/build-tools/30.0.3"
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-25/android.jar"
           mkdir -p build/classes
           javac -encoding UTF-8 --release 8 \
-            -cp "$SDK_ROOT/platforms/android-25/android.jar" \
+            -cp "$ANDROID_JAR" \
             -d build/classes \
             src/com/dt/toggle/Density.java \
             src/com/dt/toggle/Prefs.java \
+            src/com/dt/toggle/Heartbeat.java \
+            src/com/dt/toggle/Ui.java \
             src/com/dt/toggle/WatchService.java \
             src/com/dt/toggle/AppPickerActivity.java \
             src/com/dt/toggle/MainActivity.java
-          "$BT/d8" --release --lib "$SDK_ROOT/platforms/android-25/android.jar" \
+          "$BT/d8" --release --lib "$ANDROID_JAR" \
             --min-api 24 --output build build/classes/com/dt/toggle/*.class
           "$BT/aapt" package -f -M AndroidManifest.xml -S res \
-            -I "$SDK_ROOT/platforms/android-25/android.jar" \
-            -F build/dt.unsigned.apk
+            -I "$ANDROID_JAR" -F build/dt.unsigned.apk
           ( cd build && "$BT/aapt" add dt.unsigned.apk classes.dex )
           keytool -genkeypair -keystore build/dt.keystore -alias dt \
             -keyalg RSA -keysize 2048 -validity 10000 \
